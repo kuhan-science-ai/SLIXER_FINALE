@@ -12,6 +12,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,6 +48,9 @@ class AuthViewModel @Inject constructor(private val repository: AuthRepository) 
             })
         }
     }
+    fun googleSignIn(onResult: (Result<String>) -> Unit) {
+        viewModelScope.launch { onResult((repository as? com.fays.slixer.data.auth.SupabaseAuthRepository)?.googleSignInUrl() ?: Result.failure(IllegalStateException("Google sign-in is unavailable."))) }
+    }
 }
 
 @Composable
@@ -61,6 +65,7 @@ fun AuthScreen(onContinue: () -> Unit, viewModel: AuthViewModel = hiltViewModel(
     var message by rememberSaveable { mutableStateOf("") }
     var busy by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val emailValid = email.matches(Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))
     val passwordValid = password.length >= 8
     val canContinue = emailValid && (mode == AuthMode.Forgot || passwordValid) &&
@@ -114,6 +119,17 @@ fun AuthScreen(onContinue: () -> Unit, viewModel: AuthViewModel = hiltViewModel(
             }
         }, enabled = canContinue && !busy, modifier = Modifier.fillMaxWidth()) {
             Text(if (busy) "Please wait…" else mode.action)
+        }
+        if (mode == AuthMode.SignIn && android.text.TextUtils.isEmpty(message)) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = {
+                busy = true
+                viewModel.googleSignIn { result ->
+                    busy = false
+                    result.onSuccess { url -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }.onFailure { message = it.message ?: "Could not open Google sign-in." } }
+                        .onFailure { message = it.message ?: "Google sign-in could not start." }
+                }
+            }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Continue with Google") }
         }
         TextButton(onClick = { mode = if (mode == AuthMode.Register) AuthMode.SignIn else AuthMode.Register }) {
             Text(if (mode == AuthMode.Register) "Already have an account? Sign in" else "Create an account")

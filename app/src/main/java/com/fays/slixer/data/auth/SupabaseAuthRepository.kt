@@ -25,6 +25,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 
 @Serializable private data class AuthRequest(val email: String, val password: String, @SerialName("refresh_token") val refreshToken: String? = null, @SerialName("redirect_to") val redirectTo: String? = null)
 @Serializable private data class RecoverRequest(val email: String, @SerialName("redirect_to") val redirectTo: String)
+@Serializable private data class OAuthUrlResponse(@SerialName("url") val url: String? = null)
 @Serializable private data class AuthUser(val id: String, val email: String? = null)
 @Serializable private data class AuthResponse(@SerialName("access_token") val accessToken: String? = null, @SerialName("refresh_token") val refreshToken: String? = null, @SerialName("expires_in") val expiresIn: Long? = null, val user: AuthUser? = null, val msg: String? = null, val message: String? = null, val error_description: String? = null)
 
@@ -32,6 +33,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 class SupabaseAuthRepository @Inject constructor(@ApplicationContext private val context: Context) : AuthRepository {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val client = OkHttpClient()
+    private val oauthClient = OkHttpClient.Builder().followRedirects(false).build()
     private val prefs by lazy {
         val master = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
         EncryptedSharedPreferences.create(context, "slixer_auth", master, EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
@@ -44,6 +46,22 @@ class SupabaseAuthRepository @Inject constructor(@ApplicationContext private val
     private val configured get() = base.isNotBlank() && key.isNotBlank()
 
     override suspend fun signIn(email: String, password: String) = request("/auth/v1/token?grant_type=password", AuthRequest(email, password))
+    suspend fun googleSignInUrl(): Result<String> = runCatching {
+        requireConfigured()
+        val redirect = "slixer://auth/callback"
+        val response = withContext(Dispatchers.IO) {
+            val request = Request.Builder().url("$base/auth/v1/authorize?provider=google&redirect_to=${android.net.Uri.encode(redirect)}")
+                .header("apikey", key).get().build()
+            oauthClient.newCall(request).execute().use { result ->
+                if (!result.isSuccessful) throw IOException("Google sign-in could not start (${result.code})")
+                val location = result.header("Location")
+                if (!location.isNullOrBlank()) location
+                else json.decodeFromString<OAuthUrlResponse>(result.body?.string().orEmpty()).url
+                    ?: throw IOException("Supabase did not return the Google sign-in URL.")
+            }
+        }
+        response
+    }
     override suspend fun register(email: String, password: String) = request("/auth/v1/signup?redirect_to=${android.net.Uri.encode("slixer://auth/callback")}", AuthRequest(email, password, redirectTo = "slixer://auth/callback"), allowPendingConfirmation = true)
     override suspend fun requestPasswordReset(email: String): Result<Unit> = runCatching {
         requireConfigured()
