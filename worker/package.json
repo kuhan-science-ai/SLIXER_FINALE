@@ -1,0 +1,8 @@
+{
+  "name": "slixer-finale-backend",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "wrangler dev", "deploy": "wrangler deploy" },
+  "devDependencies": { "@cloudflare/workers-types": "^4.20261213.0", "typescript": "^5.9.3", "wrangler": "^4.50.0" },
+  "dependencies": { "@supabase/supabase-js": "^2.90.0", "livekit-server-sdk": "^2.15.0" }
+}

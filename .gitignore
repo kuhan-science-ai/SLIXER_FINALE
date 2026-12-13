@@ -1,0 +1,10 @@
+.gradle/
+.kotlin/
+**/build/
+local.properties
+*.hprof
+.idea/
+*.iml
+.env
+.env.*
+!.env.example
