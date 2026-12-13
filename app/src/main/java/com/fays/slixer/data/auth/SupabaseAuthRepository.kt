@@ -21,13 +21,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import dagger.hilt.android.qualifiers.ApplicationContext
 
-@Serializable private data class AuthRequest(val email: String, val password: String, @SerialName("refresh_token") val refreshToken: String? = null)
+@Serializable private data class AuthRequest(val email: String, val password: String, @SerialName("refresh_token") val refreshToken: String? = null, @SerialName("redirect_to") val redirectTo: String? = null)
+@Serializable private data class RecoverRequest(val email: String, @SerialName("redirect_to") val redirectTo: String)
 @Serializable private data class AuthUser(val id: String, val email: String? = null)
 @Serializable private data class AuthResponse(@SerialName("access_token") val accessToken: String? = null, @SerialName("refresh_token") val refreshToken: String? = null, @SerialName("expires_in") val expiresIn: Long? = null, val user: AuthUser? = null, val msg: String? = null, val message: String? = null, val error_description: String? = null)
 
 @Singleton
-class SupabaseAuthRepository @Inject constructor(private val context: Context) : AuthRepository {
+class SupabaseAuthRepository @Inject constructor(@ApplicationContext private val context: Context) : AuthRepository {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val client = OkHttpClient()
     private val prefs by lazy {
@@ -42,10 +44,10 @@ class SupabaseAuthRepository @Inject constructor(private val context: Context) :
     private val configured get() = base.isNotBlank() && key.isNotBlank()
 
     override suspend fun signIn(email: String, password: String) = request("/auth/v1/token?grant_type=password", AuthRequest(email, password))
-    override suspend fun register(email: String, password: String) = request("/auth/v1/signup", AuthRequest(email, password), allowPendingConfirmation = true)
+    override suspend fun register(email: String, password: String) = request("/auth/v1/signup?redirect_to=${android.net.Uri.encode("slixer://auth/callback")}", AuthRequest(email, password, redirectTo = "slixer://auth/callback"), allowPendingConfirmation = true)
     override suspend fun requestPasswordReset(email: String): Result<Unit> = runCatching {
         requireConfigured()
-        withContext(Dispatchers.IO) { execute("/auth/v1/recover", "{\"email\":\"${email.replace("\\", "\\\\").replace("\"", "\\\"")}\"}") }
+        withContext(Dispatchers.IO) { execute("/auth/v1/recover", json.encodeToString(RecoverRequest.serializer(), RecoverRequest(email, "slixer://auth/callback"))) }
     }
 
     override suspend fun restoreSession(): Result<Unit> = runCatching {
@@ -72,6 +74,17 @@ class SupabaseAuthRepository @Inject constructor(private val context: Context) :
             save(response)
             prefs.getString("access_token", null)
         }.getOrNull()
+    }
+
+    suspend fun userId(): String? = accessToken()?.split('.')?.getOrNull(1)?.let { payload ->
+        runCatching { org.json.JSONObject(String(android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP), Charsets.UTF_8)).optString("sub").takeIf(String::isNotBlank) }.getOrNull()
+    }
+
+    fun acceptDeepLink(access: String, refresh: String, expiresInSeconds: Long = 3600) {
+        val userId = access.split('.').getOrNull(1)?.let { payload -> runCatching { org.json.JSONObject(String(android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP), Charsets.UTF_8)).optString("sub") }.getOrNull() } ?: return
+        val expiresAt = System.currentTimeMillis() + expiresInSeconds * 1000
+        prefs.edit().putString("access_token", access).putString("refresh_token", refresh).putLong("expires_at", expiresAt).apply()
+        mutableState.value = AuthState.Authenticated(userId, expiresAt)
     }
 
     private suspend fun request(path: String, body: AuthRequest, allowPendingConfirmation: Boolean = false): Result<Unit> = runCatching {

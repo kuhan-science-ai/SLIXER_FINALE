@@ -47,6 +47,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.fays.slixer.domain.model.Message
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,17 +77,13 @@ private data class PreviewConversation(val title: String, val preview: String, v
 private data class PreviewMessage(val author: String, val time: String, val content: String, val avatar: String)
 
 @Composable
-fun HomeScreen() {
+fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
+    val liveState by viewModel.state.collectAsState()
     var sandbox by rememberSaveable { mutableStateOf(Sandbox.General) }
     var destination by rememberSaveable { mutableStateOf("Direct messages") }
-    var selectedConversation by rememberSaveable { mutableStateOf("Mira") }
-    val drafts = rememberSaveable { mutableStateListOf<String>() }
+    var selectedConversation by rememberSaveable { mutableStateOf("Slixer Global Chat") }
     var draft by rememberSaveable { mutableStateOf("") }
-    val messagePreview = listOf(
-        PreviewMessage("Mira", "10:42", "Hey! Have you seen the new community space?", "M"),
-        PreviewMessage("You", "10:43", "I have — the layout feels really welcoming.", "Y"),
-        PreviewMessage("Mira", "10:44", "We should plan a little launch event this weekend.", "M"),
-    )
+    val liveMessages = liveState.messages.map { message -> PreviewMessage(if (message.senderId == liveState.accountId) "You" else message.senderLabel, if (message.pendingSend) "sending…" else java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(message.createdAtEpochMillis)), message.body, if (message.senderId == liveState.accountId) "Y" else message.senderLabel) }
 
     Scaffold(bottomBar = {
         NavigationBar {
@@ -104,10 +103,12 @@ fun HomeScreen() {
                 } else if (destination == "Direct messages" || destination == "Groups") {
                     Row(Modifier.fillMaxSize()) {
                         ConversationList(selectedConversation, onSelect = { selectedConversation = it }, modifier = Modifier.width(132.dp))
-                        ChatPane(selectedConversation, messagePreview, drafts, draft, onDraft = { draft = it }, onSend = {
-                            if (draft.isNotBlank()) { drafts.add(draft.trim()); draft = "" }
+                        ChatPane(selectedConversation, liveMessages, draft, onDraft = { draft = it }, error = liveState.error, onSend = {
+                            if (draft.isNotBlank()) { viewModel.send(draft); draft = "" }
                         }, modifier = Modifier.weight(1f))
                     }
+                } else if (destination == "Voice rooms" || destination == "Video rooms") {
+                    LiveCallPane(video = destination == "Video rooms", conversationId = liveState.conversationId)
                 } else {
                     GeneralDestinationPane(destination)
                 }
@@ -155,7 +156,7 @@ private fun Header(sandbox: Sandbox, destination: String) {
 private fun ConversationList(selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxHeight().background(MaterialTheme.colorScheme.surface).padding(top = 4.dp)) {
         Text("MESSAGES", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        previews.forEach { item ->
+        listOf(PreviewConversation("Slixer Global Chat", "Shared live room", "live", "#", false)).forEach { item ->
             Row(Modifier.fillMaxWidth().clickable { onSelect(item.title) }
                 .background(if (selected == item.title) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else Color.Transparent)
                 .padding(horizontal = 8.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -178,21 +179,20 @@ private fun ConversationList(selected: String, onSelect: (String) -> Unit, modif
 
 @Composable
 private fun ChatPane(
-    title: String, messages: List<PreviewMessage>, drafts: List<String>, draft: String,
-    onDraft: (String) -> Unit, onSend: () -> Unit, modifier: Modifier = Modifier,
+    title: String, messages: List<PreviewMessage>, draft: String,
+    onDraft: (String) -> Unit, error: String?, onSend: () -> Unit, modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxHeight().background(MaterialTheme.colorScheme.background)) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(title.take(1), 36); Spacer(Modifier.width(9.dp))
-            Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.SemiBold); Text("Preview conversation", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.SemiBold); Text(if (error == null) "Live Supabase chat" else "Connecting…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text("⋯", style = MaterialTheme.typography.titleLarge)
         }
         Surface(Modifier.padding(horizontal = 10.dp).fillMaxWidth(), color = MaterialTheme.colorScheme.secondary.copy(alpha = .12f), shape = RoundedCornerShape(10.dp)) {
-            Text("Sample conversation • messages stay on this screen only", Modifier.padding(9.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+            Text(error ?: "Messages are shared with signed-in members.", Modifier.padding(9.dp), style = MaterialTheme.typography.labelSmall, color = if (error == null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error)
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp), verticalArrangement = Arrangement.Bottom) {
             items(messages) { message -> MessageRow(message) }
-            items(drafts) { text -> MessageRow(PreviewMessage("You", "now", text, "Y")) }
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = {}) { Icon(Icons.Default.Add, "Add attachment (preview)") }
@@ -200,7 +200,7 @@ private fun ChatPane(
                 placeholder = { Text("Message $title") }, maxLines = 3, shape = RoundedCornerShape(18.dp))
             TextButton(onClick = onSend, enabled = draft.isNotBlank()) { Text("Send") }
         }
-        Text("Reply • react • attach are UI placeholders until messaging is connected", Modifier.padding(start = 12.dp, bottom = 8.dp),
+        Text("Realtime messages are enabled. Reply, reaction, and attachment tools are still in progress.", Modifier.padding(start = 12.dp, bottom = 8.dp),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

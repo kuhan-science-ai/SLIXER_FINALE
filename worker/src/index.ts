@@ -4,7 +4,6 @@ import { AccessToken } from "livekit-server-sdk";
 interface Env {
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
-  SUPABASE_SERVICE_ROLE_KEY: string;
   LIVEKIT_URL: string;
   LIVEKIT_API_KEY: string;
   LIVEKIT_API_SECRET: string;
@@ -36,7 +35,7 @@ export default {
     if (url.pathname === "/health" && request.method === "GET") return json({ status: "ok", service: "slixer-finale-backend" });
 
     const auth = await requireUser(request, env);
-    if ("error" in auth) return auth.error;
+    if ("error" in auth) return auth.error!;
 
     try {
       if (url.pathname === "/v1/messages" && request.method === "GET") {
@@ -50,6 +49,12 @@ export default {
         const { data, error } = await query;
         if (error) return json({ error: error.message }, 400);
         return json({ messages: data ?? [] });
+      }
+
+      if (url.pathname === "/v1/conversations/global" && request.method === "POST") {
+        const { data, error } = await auth.client.rpc("ensure_global_chat");
+        if (error) return json({ error: error.message }, 400);
+        return json({ conversation_id: data });
       }
 
       if (url.pathname === "/v1/messages" && request.method === "POST") {
@@ -78,9 +83,12 @@ export default {
 
       if (url.pathname === "/v1/calls/token" && request.method === "POST") {
         if (!env.LIVEKIT_URL || !env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET) return json({ error: "Calling is not configured" }, 503);
-        const body = await request.json() as { room?: string };
-        const room = body.room?.trim();
-        if (!room || room.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(room)) return json({ error: "A valid room name is required" }, 400);
+        const body = await request.json() as { conversation_id?: string };
+        const conversationId = body.conversation_id?.trim();
+        if (!conversationId || !/^[0-9a-f-]{36}$/i.test(conversationId)) return json({ error: "A valid conversation_id is required" }, 400);
+        const { data: membership, error: membershipError } = await auth.client.from("conversation_members").select("conversation_id").eq("conversation_id", conversationId).eq("user_id", auth.user.id).maybeSingle();
+        if (membershipError || !membership) return json({ error: "You are not a member of this conversation" }, 403);
+        const room = `slixer-${conversationId}`;
         const token = new AccessToken(env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET, { identity: auth.user.id, name: String(auth.user.user_metadata.display_name ?? auth.user.email ?? "Member").slice(0, 64), ttl: "1h" });
         token.addGrant({ roomJoin: true, room, canPublish: true, canSubscribe: true, canPublishData: true });
         return json({ url: env.LIVEKIT_URL, token: await token.toJwt(), room });

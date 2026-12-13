@@ -13,6 +13,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,6 +23,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fays.slixer.domain.auth.AuthRepository
+import com.fays.slixer.domain.auth.AuthState
+import kotlinx.coroutines.flow.first
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.launch
@@ -33,6 +36,8 @@ import androidx.compose.ui.unit.sp
 
 @HiltViewModel
 class AuthViewModel @Inject constructor(private val repository: AuthRepository) : ViewModel() {
+    val state = repository.state
+    init { viewModelScope.launch { repository.restoreSession() } }
     fun authenticate(mode: String, email: String, password: String, onResult: (Result<Unit>) -> Unit) {
         viewModelScope.launch {
             onResult(when (mode) {
@@ -46,6 +51,8 @@ class AuthViewModel @Inject constructor(private val repository: AuthRepository) 
 
 @Composable
 fun AuthScreen(onContinue: () -> Unit, viewModel: AuthViewModel = hiltViewModel()) {
+    val authState by viewModel.state.collectAsState(initial = AuthState.Unauthenticated)
+    androidx.compose.runtime.LaunchedEffect(authState) { if (authState is AuthState.Authenticated) onContinue() }
     var mode by rememberSaveable { mutableStateOf(AuthMode.SignIn) }
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }

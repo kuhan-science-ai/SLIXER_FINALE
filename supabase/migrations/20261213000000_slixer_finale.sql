@@ -50,13 +50,30 @@ alter table public.messages enable row level security;
 create policy conversations_select_member on public.conversations for select using (public.is_conversation_member(id) or created_by = auth.uid());
 create policy conversations_insert_creator on public.conversations for insert with check (created_by = auth.uid());
 create policy members_select_same_conversation on public.conversation_members for select using (public.is_conversation_member(conversation_id));
-create policy members_insert_creator on public.conversation_members for insert with check (exists (select 1 from public.conversations c where c.id = conversation_id and c.created_by = auth.uid()));
 create policy messages_select_member on public.messages for select using (public.is_conversation_member(conversation_id));
 create policy messages_insert_member on public.messages for insert with check (sender_id = auth.uid() and public.is_conversation_member(conversation_id));
 create policy messages_update_sender on public.messages for update using (sender_id = auth.uid() and public.is_conversation_member(conversation_id)) with check (sender_id = auth.uid() and public.is_conversation_member(conversation_id));
 create policy messages_delete_sender on public.messages for delete using (sender_id = auth.uid() and public.is_conversation_member(conversation_id));
 
-grant select, insert, update, delete on public.conversations, public.conversation_members, public.messages to authenticated;
+grant select, insert, update, delete on public.conversations, public.messages to authenticated;
+grant select on public.conversation_members to authenticated;
 grant execute on function public.create_conversation(text, text) to authenticated;
+
+create or replace function public.ensure_global_chat()
+returns uuid language plpgsql security definer set search_path = public
+as $$
+declare cid uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  perform pg_advisory_xact_lock(731462);
+  select id into cid from public.conversations where scope = 'global_chat' and title = 'Slixer Global Chat' order by created_at limit 1;
+  if cid is null then
+    insert into public.conversations(scope, title, created_by) values ('global_chat', 'Slixer Global Chat', auth.uid()) returning id into cid;
+  end if;
+  insert into public.conversation_members(conversation_id, user_id) values (cid, auth.uid()) on conflict do nothing;
+  return cid;
+end;
+$$;
+grant execute on function public.ensure_global_chat() to authenticated;
 
 alter publication supabase_realtime add table public.messages;

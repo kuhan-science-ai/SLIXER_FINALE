@@ -1,7 +1,9 @@
 name = "slixer-finale-backend"
 main = "worker/src/index.ts"
 compatibility_date = "2026-12-13"
+preview_urls = false
 
 [vars]
 SUPABASE_URL = "https://huuehpjdsbepvbhhphpd.supabase.co"
+LIVEKIT_URL = "wss://slixer-finale-hzhxwdzb.livekit.cloud"
 

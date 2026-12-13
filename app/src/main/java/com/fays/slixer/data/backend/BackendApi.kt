@@ -18,7 +18,8 @@ import javax.inject.Singleton
 @Serializable private data class SendMessage(@SerialName("conversation_id") val conversationId: String, val body: String, @SerialName("reply_to_id") val replyToId: String? = null)
 @Serializable private data class EditMessage(val body: String)
 @Serializable data class CallCredentials(val url: String, val token: String, val room: String)
-@Serializable private data class CallRequest(val room: String)
+@Serializable private data class CallRequest(@SerialName("conversation_id") val conversationId: String)
+@Serializable private data class ConversationResponse(@SerialName("conversation_id") val conversationId: String)
 @Serializable private data class ApiError(val error: String)
 
 @Singleton
@@ -36,12 +37,15 @@ class BackendApi @Inject constructor() {
 
     suspend fun edit(accessToken: String, messageId: String, body: String) { request("/v1/messages/$messageId", accessToken, json.encodeToString(EditMessage.serializer(), EditMessage(body)), "PUT") }
     suspend fun delete(accessToken: String, messageId: String) { request("/v1/messages/$messageId", accessToken, "{}", "DELETE") }
-    suspend fun callToken(accessToken: String, room: String): CallCredentials = decode("/v1/calls/token", accessToken, json.encodeToString(CallRequest.serializer(), CallRequest(room)), "POST")
+    suspend fun callToken(accessToken: String, conversationId: String): CallCredentials = decode("/v1/calls/token", accessToken, json.encodeToString(CallRequest.serializer(), CallRequest(conversationId)), "POST")
+    suspend fun globalConversation(accessToken: String): String = decode<ConversationResponse>("/v1/conversations/global", accessToken, "{}", "POST").conversationId
 
     private suspend inline fun <reified T> decode(path: String, token: String, body: String? = null, method: String = "POST"): T {
         val text = request(path, token, body, method)
         return json.decodeFromString<T>(text)
     }
+
+    fun realtimeUrl(): String = BuildConfig.SLIXER_SUPABASE_URL.trimEnd('/').replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/realtime/v1/websocket?apikey=${BuildConfig.SLIXER_SUPABASE_ANON_KEY}&vsn=1.0.0"
 
     private suspend fun request(path: String, token: String, body: String?, method: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         check(available) { "SLIXER_API_URL is not configured." }

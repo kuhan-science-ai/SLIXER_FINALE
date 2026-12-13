@@ -54,6 +54,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
     implementation(libs.androidx.security.crypto)
+    implementation("io.livekit:livekit-android:2.32.0")
+    implementation("io.livekit:livekit-android-compose-components:2.4.2")
     implementation(libs.retrofit)
     implementation(libs.retrofit.kotlinx.serialization)
     implementation(libs.hilt.android)
