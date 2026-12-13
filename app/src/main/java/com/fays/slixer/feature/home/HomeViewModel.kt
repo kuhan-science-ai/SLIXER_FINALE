@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 
-data class HomeMessagesState(val loading: Boolean = true, val conversationId: String? = null, val accountId: String? = null, val messages: List<Message> = emptyList(), val error: String? = null)
+data class HomeMessagesState(val loading: Boolean = true, val conversationId: String? = null, val accountId: String? = null, val email: String? = null, val messages: List<Message> = emptyList(), val error: String? = null)
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(private val auth: SupabaseAuthRepository, private val api: BackendApi, private val realtime: SupabaseMessagingTransport) : ViewModel() {
@@ -30,9 +30,10 @@ class HomeViewModel @Inject constructor(private val auth: SupabaseAuthRepository
         runCatching {
             val access = auth.accessToken() ?: error("Sign in to open Global Chat.")
             val account = auth.userId() ?: error("Session user is missing.")
+            val email = auth.userEmail()
             token = access
             val id = api.globalConversation(access)
-            mutableState.value = HomeMessagesState(loading = true, conversationId = id, accountId = account)
+            mutableState.value = HomeMessagesState(loading = true, conversationId = id, accountId = account, email = email)
             viewModelScope.launch { realtime.events.collect { event ->
                 val message = when (event) { is MessagingEvent.Received -> event.message; is MessagingEvent.Updated -> event.message; else -> null }
                 if (message != null && message.conversationId == id) mutableState.value = mutableState.value.copy(messages = (mutableState.value.messages.filterNot { it.id == message.id } + message).sortedBy { it.createdAtEpochMillis })
@@ -58,6 +59,13 @@ class HomeViewModel @Inject constructor(private val auth: SupabaseAuthRepository
                 val sent = pending.copy(id = row.id, senderId = row.senderId, senderLabel = row.senderLabel, createdAtEpochMillis = Instant.parse(row.createdAt).toEpochMilli(), pendingSend = false)
                 mutableState.value = mutableState.value.copy(messages = (mutableState.value.messages.filterNot { it.id == pending.id || it.id == sent.id } + sent).sortedBy { it.createdAtEpochMillis })
             }.onFailure { error -> mutableState.value = mutableState.value.copy(messages = mutableState.value.messages.filterNot { it.id == pending.id }, error = error.message) }
+        }
+    }
+
+    fun signOut(onComplete: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            val result = runCatching { realtime.disconnect(); auth.logout() }
+            onComplete(result)
         }
     }
 

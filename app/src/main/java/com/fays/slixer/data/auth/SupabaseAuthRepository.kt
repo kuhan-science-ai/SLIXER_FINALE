@@ -99,6 +99,10 @@ class SupabaseAuthRepository @Inject constructor(@ApplicationContext private val
         runCatching { org.json.JSONObject(String(android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP), Charsets.UTF_8)).optString("sub").takeIf(String::isNotBlank) }.getOrNull()
     }
 
+    suspend fun userEmail(): String? = accessToken()?.split('.')?.getOrNull(1)?.let { payload ->
+        runCatching { org.json.JSONObject(String(android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP), Charsets.UTF_8)).optString("email").takeIf(String::isNotBlank) }.getOrNull()
+    }
+
     fun acceptDeepLink(access: String, refresh: String, expiresInSeconds: Long = 3600) {
         val userId = access.split('.').getOrNull(1)?.let { payload -> runCatching { org.json.JSONObject(String(android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP), Charsets.UTF_8)).optString("sub") }.getOrNull() } ?: return
         val expiresAt = System.currentTimeMillis() + expiresInSeconds * 1000

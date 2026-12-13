@@ -31,7 +31,7 @@ import io.livekit.android.compose.state.rememberTracks
 import io.livekit.android.compose.ui.VideoTrackView
 
 @Composable
-fun LiveCallPane(video: Boolean, conversationId: String?, viewModel: CallViewModel = hiltViewModel()) {
+fun LiveCallPane(video: Boolean, conversationId: String?, viewModel: CallViewModel = hiltViewModel(), onLeave: (() -> Unit)? = null) {
     val credentials by viewModel.credentials.collectAsState()
     val error by viewModel.error.collectAsState()
     val busy by viewModel.busy.collectAsState()
@@ -59,7 +59,7 @@ fun LiveCallPane(video: Boolean, conversationId: String?, viewModel: CallViewMod
                         Text("Audio is live. Other room participants will appear here.")
                     }
                 }
-                Button(onClick = viewModel::leave) { Text("Leave call") }
+                Button(onClick = { viewModel.leave(); onLeave?.invoke() }) { Text("Leave call") }
             }
             else -> {
                 if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)

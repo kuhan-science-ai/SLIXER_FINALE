@@ -17,7 +17,7 @@ fun SlixerApp() {
     Surface(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
         NavHost(navController = nav, startDestination = "auth") {
             composable("auth") { AuthScreen(onContinue = { nav.navigate("home") { popUpTo("auth") { inclusive = true } } }, viewModel = hiltViewModel<AuthViewModel>()) }
-            composable("home") { HomeScreen() }
+            composable("home") { HomeScreen(onSignOut = { nav.navigate("auth") { popUpTo("home") { inclusive = true } } }) }
         }
     }
 }
