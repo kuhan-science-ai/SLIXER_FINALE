@@ -63,7 +63,8 @@ fun AuthScreen(onContinue: () -> Unit, viewModel: AuthViewModel = hiltViewModel(
     var confirm by rememberSaveable { mutableStateOf("") }
     var showPassword by rememberSaveable { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf("") }
-    var busy by rememberSaveable { mutableStateOf(false) }
+    // A pending request cannot survive process recreation; never restore this as true.
+    var busy by androidx.compose.runtime.remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val emailValid = email.matches(Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))
@@ -120,7 +121,7 @@ fun AuthScreen(onContinue: () -> Unit, viewModel: AuthViewModel = hiltViewModel(
         }, enabled = canContinue && !busy, modifier = Modifier.fillMaxWidth()) {
             Text(if (busy) "Please wait…" else mode.action)
         }
-        if (mode == AuthMode.SignIn && android.text.TextUtils.isEmpty(message)) {
+        if (mode == AuthMode.SignIn) {
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = {
                 busy = true
