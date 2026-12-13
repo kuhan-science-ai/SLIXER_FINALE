@@ -53,10 +53,11 @@ class SupabaseAuthRepository @Inject constructor(@ApplicationContext private val
             val request = Request.Builder().url("$base/auth/v1/authorize?provider=google&redirect_to=${android.net.Uri.encode(redirect)}")
                 .header("apikey", key).get().build()
             oauthClient.newCall(request).execute().use { result ->
-                if (!result.isSuccessful) throw IOException("Google sign-in could not start (${result.code})")
                 val location = result.header("Location")
-                if (!location.isNullOrBlank()) location
-                else json.decodeFromString<OAuthUrlResponse>(result.body?.string().orEmpty()).url
+                if (result.code in 300..399 && !location.isNullOrBlank()) return@use location
+                if (!result.isSuccessful) throw IOException("Google sign-in could not start (${result.code})")
+                location?.takeIf(String::isNotBlank)
+                    ?: json.decodeFromString<OAuthUrlResponse>(result.body?.string().orEmpty()).url
                     ?: throw IOException("Supabase did not return the Google sign-in URL.")
             }
         }
