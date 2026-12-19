@@ -57,11 +57,33 @@ export default {
         return json({ conversation_id: data });
       }
 
+      if (url.pathname === "/v1/profile" && request.method === "GET") {
+        const { data, error } = await auth.client.from("profiles").select("username,display_name").eq("user_id", auth.user.id).maybeSingle();
+        if (error) return json({ error: error.message }, 400);
+        return json({ profile: data });
+      }
+
+      if (url.pathname === "/v1/profile" && request.method === "PUT") {
+        const body = await request.json() as { username?: string; display_name?: string };
+        const username = body.username?.trim().replace(/^@/, "").toLowerCase();
+        const displayName = body.display_name?.trim();
+        if (!username || !/^[a-z0-9_.]{3,24}$/.test(username)) return json({ error: "Username must be 3–24 characters using lowercase letters, numbers, underscores, or periods." }, 400);
+        if (!displayName || displayName.length > 48) return json({ error: "Display name must be between 1 and 48 characters." }, 400);
+        const { data, error } = await auth.client.rpc("set_my_profile", { requested_username: username, requested_display_name: displayName });
+        if (error) {
+          if (error.code === "23505") return json({ error: "That username is already taken. Try another one." }, 409);
+          return json({ error: error.message }, 400);
+        }
+        const profile = Array.isArray(data) ? data[0] : data;
+        return json({ profile: profile ? { username: profile.username, display_name: profile.display_name } : null });
+      }
+
       if (url.pathname === "/v1/messages" && request.method === "POST") {
         const body = await request.json() as { conversation_id?: string; body?: string; reply_to_id?: string };
         const messageBody = body.body?.trim();
         if (!body.conversation_id || !messageBody || messageBody.length > 10_000) return json({ error: "conversation_id and a message up to 10000 characters are required" }, 400);
-        const { data, error } = await auth.client.from("messages").insert({ conversation_id: body.conversation_id, sender_id: auth.user.id, sender_label: auth.user.user_metadata.display_name ?? auth.user.email ?? "Member", body: messageBody, reply_to_id: body.reply_to_id ?? null }).select("id,conversation_id,sender_id,sender_label,body,created_at,reply_to_id,edited_at").single();
+        const { data: profile } = await auth.client.from("profiles").select("display_name").eq("user_id", auth.user.id).maybeSingle();
+        const { data, error } = await auth.client.from("messages").insert({ conversation_id: body.conversation_id, sender_id: auth.user.id, sender_label: profile?.display_name ?? auth.user.email ?? "Member", body: messageBody, reply_to_id: body.reply_to_id ?? null }).select("id,conversation_id,sender_id,sender_label,body,created_at,reply_to_id,edited_at").single();
         if (error) return json({ error: error.message }, 400);
         return json({ message: data }, 201);
       }

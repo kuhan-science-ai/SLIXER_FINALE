@@ -20,6 +20,9 @@ import javax.inject.Singleton
 @Serializable data class CallCredentials(val url: String, val token: String, val room: String)
 @Serializable private data class CallRequest(@SerialName("conversation_id") val conversationId: String)
 @Serializable private data class ConversationResponse(@SerialName("conversation_id") val conversationId: String)
+@Serializable data class UserProfile(val username: String, @SerialName("display_name") val displayName: String)
+@Serializable private data class ProfileResponse(val profile: UserProfile? = null)
+@Serializable private data class SaveProfileRequest(val username: String, @SerialName("display_name") val displayName: String)
 @Serializable private data class ApiError(val error: String)
 
 @Singleton
@@ -39,6 +42,12 @@ class BackendApi @Inject constructor() {
     suspend fun delete(accessToken: String, messageId: String) { request("/v1/messages/$messageId", accessToken, "{}", "DELETE") }
     suspend fun callToken(accessToken: String, conversationId: String): CallCredentials = decode("/v1/calls/token", accessToken, json.encodeToString(CallRequest.serializer(), CallRequest(conversationId)), "POST")
     suspend fun globalConversation(accessToken: String): String = decode<ConversationResponse>("/v1/conversations/global", accessToken, "{}", "POST").conversationId
+
+    suspend fun profile(accessToken: String): UserProfile? = decode<ProfileResponse>("/v1/profile", accessToken, method = "GET").profile
+
+    suspend fun saveProfile(accessToken: String, username: String, displayName: String): UserProfile =
+        decode<ProfileResponse>("/v1/profile", accessToken, json.encodeToString(SaveProfileRequest.serializer(), SaveProfileRequest(username, displayName)), "PUT").profile
+            ?: error("Profile was not returned after saving.")
 
     private suspend inline fun <reified T> decode(path: String, token: String, body: String? = null, method: String = "POST"): T {
         val text = request(path, token, body, method)

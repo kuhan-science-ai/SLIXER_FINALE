@@ -11,8 +11,9 @@ The similarly named pre-existing projects were left untouched.
 ## Supabase
 
 1. In Supabase SQL Editor for `slixer_finale`, run `supabase/migrations/20261213000000_slixer_finale.sql`.
-2. Confirm Email signup is enabled in Auth settings. The Android app handles `slixer://auth/callback`.
-3. Copy the project's public anon key (not the service role key) to `SLIXER_SUPABASE_ANON_KEY` in a local untracked `.env` file.
+2. Run `supabase/migrations/20261214000000_user_profiles.sql` to add unique usernames and display names.
+3. Confirm Email signup is enabled in Auth settings. The Android app handles `slixer://auth/callback`.
+4. Copy the project's public anon key (not the service role key) to `SLIXER_SUPABASE_ANON_KEY` in a local untracked `.env` file.
 
 The migration keeps all message tables behind membership based RLS. The included SQL function `create_conversation(scope, title)` creates a conversation and its creator membership atomically. Use it instead of inserting a conversation row directly. Email confirmation is enabled by default in the new project, so confirm the Auth URL configuration before user signup.
 
